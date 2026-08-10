@@ -1,159 +1,224 @@
-# Turborepo starter
+# Ottodot — Trial Booking
 
-This Turborepo starter is maintained by the Turborepo core team.
+A small, correctness-first slice of a trial booking system: a parent books and
+pays for a trial class (capped at **4 confirmed students**), and an admin sees
+an accurate roster — with duplicate bookings, payment failures, and the
+last-seat race handled at the database level, not just in the UI.
 
-## Using this example
+## How to run
 
-Run the following command:
+Prerequisites: [Bun](https://bun.sh) ≥ 1.1, Node ≥ 18, and a local Postgres on
+`localhost:5432` (any instance works; a Docker one is fine). Credentials live
+in [`packages/db/.env`](packages/db/.env) — adjust if yours differ:
 
-```sh
-npx create-turbo@latest
+```
+DATABASE_URL="postgresql://postgres:postgres@localhost:5432/ottodot_trial"
 ```
 
-## What's inside?
+Create the two databases if they don't exist (`ottodot_trial` for the demo,
+`ottodot_trial_test` for the test suite):
 
-This Turborepo includes the following packages/apps:
-
-### Apps and Packages
-
-- `docs`: a [Next.js](https://nextjs.org/) app
-- `web`: another [Next.js](https://nextjs.org/) app
-- `@repo/ui`: a stub React component library shared by both `web` and `docs` applications
-- `@repo/eslint-config`: `eslint` configurations (includes `eslint-config-next` and `eslint-config-prettier`)
-- `@repo/typescript-config`: `tsconfig.json`s used throughout the monorepo
-
-Each package/app is 100% [TypeScript](https://www.typescriptlang.org/).
-
-### Utilities
-
-This Turborepo has some additional tools already setup for you:
-
-- [TypeScript](https://www.typescriptlang.org/) for static type checking
-- [ESLint](https://eslint.org/) for code linting
-- [Prettier](https://prettier.io) for code formatting
-
-### Build
-
-To build all apps and packages, run the following command:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
-
-```sh
-cd my-turborepo
-turbo build
+```bash
+createdb ottodot_trial && createdb ottodot_trial_test
+# or inside a Docker container:
+# docker exec <container> psql -U postgres -c "CREATE DATABASE ottodot_trial"
+# docker exec <container> psql -U postgres -c "CREATE DATABASE ottodot_trial_test"
 ```
 
-Without global `turbo`, use your package manager:
+Then:
 
-```sh
-cd my-turborepo
-npx turbo build
-bun dlx turbo build
-bun exec turbo build
+```bash
+bun install
+bun run db:setup   # prisma generate + schema push + seed
+bun run dev        # web on :3000, API on :3001
 ```
 
-You can build a specific package by using a [filter](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters):
+- **Parent flow** — http://localhost:3000 (pick a parent, child, class → pay)
+- **Admin roster** — http://localhost:3000/admin
+- **API** — http://localhost:3001 (`/classes`, `/bookings`, `/classes/:id/roster`)
 
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
+Verification:
 
-```sh
-turbo build --filter=docs
+```bash
+bun run test   # 24 integration tests against a real Postgres (ottodot_trial_test)
+bun run demo   # scripted walkthrough of every edge case, printed as ✓/✗
 ```
 
-Without global `turbo`:
+For a manual end-to-end walkthrough (UI + curl, with expected results per
+step), see [E2E_TESTING.md](E2E_TESTING.md).
 
-```sh
-npx turbo build --filter=docs
-bun exec turbo build --filter=docs
-bun exec turbo build --filter=docs
+Re-running `bun run db:setup` (or `bun run demo`) resets the demo data.
+
+## What I built
+
+- `packages/db` — Prisma schema, seed data, and shared DTO types
+  (`@repo/db`). The web app imports these types type-only, so no server code
+  reaches the browser.
+- `apps/api` — Node.js + Hono + TypeScript API owning all booking logic
+  (`src/services/booking-service.ts` is the heart), with a mock payment
+  gateway and the vitest suite.
+- `apps/web` — Next.js booking flow, booking status page, and admin roster,
+  styled with Tailwind using shared components from `packages/ui` (Button,
+  Card, Badge, SeatMeter).
+
+**Time spent:** ~4 hours, AI-assisted (see [AI_USAGE.md](AI_USAGE.md)).
+
+## Data model
+
+`parents → students`, `trial_classes`, `bookings`, `payment_attempts`
+([schema](packages/db/prisma/schema.prisma)). Two deliberate choices:
+
+1. **`bookings` has `UNIQUE (student_id, class_id)`** — one booking row per
+   child per class, *ever*. A retry after a failed payment revives the same
+   row instead of inserting a sibling. Duplicate confirmed bookings are
+   therefore impossible by construction, no matter what the application does.
+2. **No `seats_taken` counter on `trial_classes`.** Confirmed seats are
+   always counted from `bookings` inside the claiming transaction — a counter
+   is a second copy of the truth that can drift.
+
+Booking status state machine:
+
+```mermaid
+stateDiagram-v2
+    [*] --> pending_payment: parent submits booking
+    pending_payment --> confirmed: payment ok + seat claimed
+    pending_payment --> payment_failed: card declined
+    payment_failed --> confirmed: retry ok + seat claimed
+    payment_failed --> pending_payment: re-submitted from the booking form
+    pending_payment --> cancelled: class full (seat_unavailable)
+    payment_failed --> cancelled: class full (seat_unavailable)
+    cancelled --> pending_payment: rebook (row revived)
 ```
 
-### Develop
+## API
 
-To develop all apps and packages, run the following command:
+| Method | Path                    | Purpose                                      |
+| ------ | ----------------------- | -------------------------------------------- |
+| GET    | `/parents`              | Parents + children (stands in for auth)      |
+| GET    | `/classes`              | Classes with live `confirmedCount`/`seatsLeft` |
+| GET    | `/classes/:id/roster`   | Confirmed roster for admins/teachers         |
+| POST   | `/bookings`             | Create/revive a `pending_payment` booking    |
+| GET    | `/bookings/:id`         | Booking status + payment history             |
+| POST   | `/bookings/:id/payment` | Mock payment (`{"outcome":"success"\|"declined"}`) |
 
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
+Errors are `{ error: { code, message } }` with meaningful statuses
+(`409 ALREADY_CONFIRMED`, `409 CLASS_FULL`, `402` on decline, `422` validation).
 
-```sh
-cd my-turborepo
-turbo dev
+## The last-seat race
+
+**Scenario:** 3/4 confirmed. A and B both hold a `pending_payment` booking
+for the last seat. B pays first and confirms; A then completes payment.
+
+**Approach — enforce at confirm time, inside one transaction**
+(`confirmSeat` in [booking-service.ts](apps/api/src/services/booking-service.ts)):
+
+```
+BEGIN;
+SELECT id FROM trial_classes WHERE id = $1 FOR UPDATE;  -- serialize per class
+count confirmed bookings; if >= capacity → abort (seat unavailable)
+UPDATE bookings SET status='confirmed' WHERE id=$2 AND status IN (payable);
+COMMIT;
 ```
 
-Without global `turbo`, use your package manager:
+The `FOR UPDATE` row lock means only one confirmation per class can be in
+flight; the loser's recount sees the winner's committed row and aborts. A's
+outcome: their charge is **refunded**, the booking becomes
+`cancelled (seat_unavailable)`, and the UI explains it and offers other
+classes. Two cheap best-effort checks sit in front (class list shows
+`seatsLeft`; `payBooking` re-checks before charging so most losers are never
+charged) — but the transaction is the only check that *enforces*.
 
-```sh
-cd my-turborepo
-npx turbo dev
-bun exec turbo dev
-bun exec turbo dev
+**Why this approach**
+
+- The invariant lives in one place, in the database, so it holds across many
+  API instances — app-level mutexes or "check then insert" do not.
+- No seat-hold TTLs, no background reaper job, no seats leaked by abandoned
+  checkouts: unpaid bookings never consume a seat.
+- It is straightforward to test: fire N concurrent payments, assert exactly
+  `capacity` confirmed (see [capacity-race.test.ts](apps/api/tests/capacity-race.test.ts)).
+
+**Tradeoffs accepted**
+
+- A user can pay and still lose the seat (charge → refund). Real checkout
+  flows avoid this with authorize-then-capture: authorize the card, claim the
+  seat, capture only on success. The mock gateway keeps that out of scope;
+  the refund path exercises the same invariant.
+- The charge happens *outside* the lock (holding a row lock across an
+  external payment call would stall every booking for that class), which is
+  exactly what creates the refund window above.
+- Per-class lock serializes confirmations for one class — irrelevant at 4
+  seats per class.
+
+## How each edge case is handled
+
+- **Duplicate booking** — DB unique constraint + status policy: `confirmed` →
+  `409 ALREADY_CONFIRMED`; `pending_payment` → same booking returned
+  (idempotent resubmit); `failed/cancelled` → row revived for retry. A
+  concurrent double-submit hits the constraint (`P2002`) and is folded into
+  the same policy.
+- **Payment failure** — booking → `payment_failed`, attempt recorded with the
+  failure reason, roster untouched (roster queries filter `status =
+  'confirmed'`, so a wrong status can never leak in). Retry allowed.
+- **Double-paying one booking** (double-click / two tabs) — the guarded
+  `UPDATE ... WHERE status IN (payable)` inside the transaction confirms only
+  once; the duplicate charge is refunded.
+- **Overbooking** — impossible past the `FOR UPDATE` + recount transaction;
+  the test suite includes a 5-payments-for-4-seats stampede.
+
+## Which checks live where
+
+| Layer          | Checks                                                                     | Nature        |
+| -------------- | -------------------------------------------------------------------------- | ------------- |
+| UI             | Disable full classes, disable double-submit, show seat counts               | Convenience   |
+| Backend        | Validation, status transitions, pre-charge availability, refund-on-lost-race | Policy        |
+| Database       | Unique `(student_id, class_id)`, FKs, the locked seat-claim transaction     | **Invariant** |
+| Background job | *None needed in this design.* (With payment webhooks: reconcile stuck `pending_payment` bookings against the provider.) | Reconciliation |
+
+## Assumptions
+
+- Payment is synchronous request/response (mock). Real gateways confirm via
+  webhook — same `confirmSeat` transaction, driven by the webhook handler.
+- "Choose a parent" dropdown stands in for auth; the roster page is open. In
+  production both sit behind sessions/roles.
+- One currency (SGD), one price per class, capacity fixed at 4 by default
+  (column supports other values).
+- Cancelled-by-lost-race bookings may be rebooked; refunds are instant in the
+  mock.
+
+## What I deliberately cut
+
+Auth/roles, real payment provider + webhooks + idempotency keys,
+seat-hold TTLs, waitlists, cancellation by parents, emails, admin mutations,
+pagination, structured logging/metrics — all noted rather than half-built, to
+spend the time on the correctness core.
+
+## What I'd monitor after release
+
+The API writes structured NDJSON logs to `apps/api/logs/api.log` (mirrored to
+the console in dev; `LOG_DIR` overrides the location): every HTTP request
+plus the domain events `booking_created`, `booking_confirmed`,
+`payment_declined`, `last_seat_race_lost`, `seat_unavailable_before_charge`,
+`duplicate_booking_rejected`, `duplicate_payment_refunded`, and
+`unhandled_error`. The metrics below map directly onto those events, e.g.:
+
+```bash
+grep last_seat_race_lost apps/api/logs/api.log | wc -l
 ```
 
-You can develop a specific package by using a [filter](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters):
+- **The invariant**: alert if any class ever has `count(confirmed) > capacity`
+  (a scheduled SQL check — should never fire).
+- Refund-after-lost-race rate (high = seat contention; consider holds or
+  waitlists) and payment failure rate.
+- `pending_payment` bookings older than ~30 min (stuck checkouts /
+  webhook gaps), p95 of the payment endpoint, and lock-wait time on
+  `trial_classes`.
 
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
+## What I'd do next with more time
 
-```sh
-turbo dev --filter=web
-```
-
-Without global `turbo`:
-
-```sh
-npx turbo dev --filter=web
-bun exec turbo dev --filter=web
-bun exec turbo dev --filter=web
-```
-
-### Remote Caching
-
-> [!TIP]
-> Vercel Remote Cache is free for all plans. Get started today at [vercel.com](https://vercel.com/signup?utm_source=remote-cache-sdk&utm_campaign=free_remote_cache).
-
-Turborepo can use a technique known as [Remote Caching](https://turborepo.dev/docs/core-concepts/remote-caching) to share cache artifacts across machines, enabling you to share build caches with your team and CI/CD pipelines.
-
-By default, Turborepo will cache locally. To enable Remote Caching you will need an account with Vercel. If you don't have an account you can [create one](https://vercel.com/signup?utm_source=turborepo-examples), then enter the following commands:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed (recommended):
-
-```sh
-cd my-turborepo
-turbo login
-```
-
-Without global `turbo`, use your package manager:
-
-```sh
-cd my-turborepo
-npx turbo login
-bun exec turbo login
-bun exec turbo login
-```
-
-This will authenticate the Turborepo CLI with your [Vercel account](https://vercel.com/docs/concepts/personal-accounts/overview).
-
-Next, you can link your Turborepo to your Remote Cache by running the following command from the root of your Turborepo:
-
-With [global `turbo`](https://turborepo.dev/docs/getting-started/installation#global-installation) installed:
-
-```sh
-turbo link
-```
-
-Without global `turbo`:
-
-```sh
-npx turbo link
-bun exec turbo link
-bun exec turbo link
-```
-
-## Useful Links
-
-Learn more about the power of Turborepo:
-
-- [Tasks](https://turborepo.dev/docs/crafting-your-repository/running-tasks)
-- [Caching](https://turborepo.dev/docs/crafting-your-repository/caching)
-- [Remote Caching](https://turborepo.dev/docs/core-concepts/remote-caching)
-- [Filtering](https://turborepo.dev/docs/crafting-your-repository/running-tasks#using-filters)
-- [Configuration Options](https://turborepo.dev/docs/reference/configuration)
-- [CLI Usage](https://turborepo.dev/docs/reference/command-line-reference)
+1. Authorize-then-capture payment flow to close the refund window.
+2. Real gateway integration with webhooks + idempotency keys on
+   `payment_attempts` (the table already stores `provider_ref`).
+3. Auth (parent sessions, admin roles) and rate limiting.
+4. Prisma migrations instead of `db push` (deploy history), CI running the
+   suite against a disposable Postgres.
+5. Waitlist for full classes; parent-initiated cancellation freeing a seat.
