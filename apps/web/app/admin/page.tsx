@@ -1,6 +1,7 @@
 import { Card } from "@repo/ui/card";
 import { SeatMeter } from "@repo/ui/seat-meter";
 
+import { RemoveSeatButton } from "./remove-seat-button";
 import { ApiOffline } from "../api-offline";
 import { getClasses, getRoster } from "../../lib/api";
 import { formatClassTime } from "../../lib/format";
@@ -22,7 +23,7 @@ export default async function AdminPage() {
           <h1 className="text-2xl font-bold">Class rosters</h1>
           <p className="mt-1 text-zinc-500 dark:text-zinc-400">
             Confirmed students only — pending and failed payments never appear
-            here.
+            here. Removing a student refunds their payment and frees the seat.
           </p>
         </div>
 
@@ -58,6 +59,9 @@ export default async function AdminPage() {
                       <th className="py-2 pr-4 font-semibold">Level</th>
                       <th className="py-2 pr-4 font-semibold">Parent</th>
                       <th className="py-2 pr-4 font-semibold">Contact</th>
+                      <th className="py-2 text-right font-semibold">
+                        <span className="sr-only">Actions</span>
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
@@ -73,6 +77,12 @@ export default async function AdminPage() {
                         <td className="py-2 pr-4">{entry.parentName}</td>
                         <td className="py-2 pr-4 text-zinc-500 dark:text-zinc-400">
                           {entry.parentEmail}
+                        </td>
+                        <td className="py-1.5 text-right">
+                          <RemoveSeatButton
+                            bookingId={entry.bookingId}
+                            studentName={entry.studentName}
+                          />
                         </td>
                       </tr>
                     ))}

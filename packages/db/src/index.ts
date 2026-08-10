@@ -23,6 +23,7 @@ export * from "./types";
 
 export const CancellationReason = {
   SeatUnavailable: "seat_unavailable",
+  RemovedByAdmin: "removed_by_admin",
 } as const;
 
 if (!process.env.DATABASE_URL) {

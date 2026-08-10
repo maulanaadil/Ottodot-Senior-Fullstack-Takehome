@@ -29,4 +29,9 @@ export const bookingsRoute = new Hono()
     const status =
       result.kind === "confirmed" ? 200 : result.kind === "declined" ? 402 : 409;
     return c.json(result, status);
-  });
+  })
+  // Admin: remove a confirmed student from the roster (refunds + frees the
+  // seat). Would sit behind an admin role in production, like the roster view.
+  .post("/:id/cancel", async (c) =>
+    c.json(await bookingService.removeFromRoster(c.req.param("id"))),
+  );

@@ -161,7 +161,37 @@ bun run test
 
 ---
 
-## 6. Booking status is inspectable at any time
+## 6. Admin removes a student from the roster
+
+**UI:** Open **Roster (admin)**. Under **Erupting Volcanoes**, Omar Rahman is
+confirmed. Click **Remove** on his row → the button arms → click **Remove &
+refund**.
+
+- Expected: the roster refreshes without Omar (Volcanoes drops to **1/4** on
+  a fresh seed), the seat meter frees up, and the class becomes bookable
+  again on the home page.
+- Open Omar's booking (`http://localhost:3000/booking/booking-omar-volcanoes`):
+  badge shows **Cancelled** with *“This booking was cancelled by the Ottodot
+  team. Your payment has been refunded in full.”* and the payment history
+  shows the attempt as `refunded`.
+- Rebook Omar into Volcanoes from the home page — expected: it works (the
+  cancelled row is revived, no duplicate is created).
+
+**curl:**
+
+```bash
+curl -i -X POST http://localhost:3001/bookings/booking-omar-volcanoes/cancel
+# Expected: HTTP 200  {"booking":{"status":"cancelled",
+#   "cancellationReason":"removed_by_admin",...},"refunded":true}
+```
+
+- Only confirmed bookings can be removed — repeating the call returns
+  `409 INVALID_STATE`.
+- The log records `roster_removed_by_admin` with `"refunded":true`.
+
+---
+
+## 7. Booking status is inspectable at any time
 
 ```bash
 curl -s http://localhost:3001/bookings/<id>        # status + full payment history
@@ -181,8 +211,9 @@ from the database on every load, so it always reflects the true state.
 | Overbooking beyond 4 prevented                  | Scenarios 4, 5   |
 | Payment failure never touches the roster        | Scenario 2       |
 | Last-seat race → at most one confirmed          | Scenario 5a + 5b |
-| Booking status shown after submission           | Scenarios 1, 6   |
+| Booking status shown after submission           | Scenarios 1, 7   |
 | Admin roster                                    | Scenarios 1, 2   |
+| Admin removes a student (refund + freed seat)   | Scenario 6       |
 
 Reset everything back to the seeded state at any point with
 `bun run db:setup`.

@@ -40,6 +40,9 @@ export default async function BookingPage({
   const lostSeat =
     booking.status === "cancelled" &&
     booking.cancellationReason === "seat_unavailable";
+  const removedByAdmin =
+    booking.status === "cancelled" &&
+    booking.cancellationReason === "removed_by_admin";
 
   return (
     <main className="mx-auto flex max-w-4xl flex-col gap-5 px-6 py-8 pb-16">
@@ -80,6 +83,23 @@ export default async function BookingPage({
               : "You were not charged. "}
             <Link href="/" className="font-semibold underline">
               Choose another class →
+            </Link>
+          </p>
+        </div>
+      )}
+
+      {removedByAdmin && (
+        <div className="rounded-lg bg-amber-100 px-4 py-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+          <p className="font-semibold">
+            This booking was cancelled by the Ottodot team.
+          </p>
+          <p className="mt-1">
+            {booking.payments.some((p) => p.status === "refunded")
+              ? "Your payment has been refunded in full. "
+              : ""}
+            You can book the same class again or{" "}
+            <Link href="/" className="font-semibold underline">
+              choose another class →
             </Link>
           </p>
         </div>

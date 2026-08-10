@@ -75,6 +75,11 @@ export type PaymentResult =
   | { kind: "declined"; booking: BookingDetail }
   | { kind: "class_full"; booking: BookingDetail; refunded: boolean };
 
+export interface RemoveFromRosterResult {
+  booking: BookingDetail;
+  refunded: boolean;
+}
+
 export interface ApiError {
   error: { code: string; message: string };
 }

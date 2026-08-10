@@ -10,6 +10,7 @@ import {
   type ParentSummary,
   type PaymentOutcome,
   type PaymentResult,
+  type RemoveFromRosterResult,
 } from "@repo/db";
 
 import { DomainError } from "../lib/errors";
@@ -414,6 +415,64 @@ export function createBookingService(gateway: PaymentGateway = mockPaymentGatewa
     });
   }
 
+  /**
+   * Admin action: take a confirmed student off the roster, refund their
+   * payment, and free the seat.
+   *
+   * No class lock is needed here — removal only ever decreases the confirmed
+   * count, so it cannot violate the capacity invariant. The status-guarded
+   * update makes concurrent double-removals collapse to one (the second sees
+   * count 0 and rejects). The freed seat is claimable immediately through the
+   * normal confirmSeat path, and the removed child may rebook (the cancelled
+   * row revives via createBooking).
+   */
+  async function removeFromRoster(
+    bookingId: string,
+  ): Promise<RemoveFromRosterResult> {
+    const booking = await prisma.booking.findUnique({
+      where: { id: bookingId },
+      include: { payments: true },
+    });
+    if (!booking) {
+      throw new DomainError("NOT_FOUND", "Booking not found.", 404);
+    }
+
+    const removed = await prisma.booking.updateMany({
+      where: { id: bookingId, status: BookingStatus.confirmed },
+      data: {
+        status: BookingStatus.cancelled,
+        cancellationReason: CancellationReason.RemovedByAdmin,
+      },
+    });
+    if (removed.count === 0) {
+      throw new DomainError(
+        "INVALID_STATE",
+        "Only confirmed bookings can be removed from the roster.",
+        409,
+      );
+    }
+
+    // The parent paid for this seat — removing them refunds it (mock).
+    const paid = booking.payments.find(
+      (p) => p.status === PaymentStatus.succeeded,
+    );
+    if (paid) {
+      await gateway.refund(paid.providerRef ?? "");
+      await prisma.paymentAttempt.update({
+        where: { id: paid.id },
+        data: { status: PaymentStatus.refunded },
+      });
+    }
+
+    logger.warn("roster_removed_by_admin", {
+      bookingId,
+      classId: booking.classId,
+      studentId: booking.studentId,
+      refunded: Boolean(paid),
+    });
+    return { booking: await getBooking(bookingId), refunded: Boolean(paid) };
+  }
+
   async function cancelSeatUnavailable(bookingId: string): Promise<void> {
     await prisma.booking.updateMany({
       where: { id: bookingId, status: { in: PAYABLE_STATUSES } },
@@ -431,6 +490,7 @@ export function createBookingService(gateway: PaymentGateway = mockPaymentGatewa
     getRoster,
     createBooking,
     payBooking,
+    removeFromRoster,
   };
 }
 

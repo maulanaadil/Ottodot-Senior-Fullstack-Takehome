@@ -10,6 +10,7 @@ import type {
   ParentSummary,
   PaymentOutcome,
   PaymentResult,
+  RemoveFromRosterResult,
 } from "@repo/db";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001";
@@ -65,3 +66,9 @@ export const createBooking = (input: {
 
 export const payBooking = (id: string, outcome: PaymentOutcome) =>
   request<PaymentResult>(`/bookings/${id}/payment`, post({ outcome }));
+
+/** Admin: remove a confirmed student from the roster (refunds the payment). */
+export const removeFromRoster = (bookingId: string) =>
+  request<RemoveFromRosterResult>(`/bookings/${bookingId}/cancel`, {
+    method: "POST",
+  });

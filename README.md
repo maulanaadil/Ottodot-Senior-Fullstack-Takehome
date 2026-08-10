@@ -57,9 +57,9 @@ Re-running `bun run db:setup` (or `bun run demo`) resets the demo data.
 - `apps/api` — Node.js + Hono + TypeScript API owning all booking logic
   (`src/services/booking-service.ts` is the heart), with a mock payment
   gateway and the vitest suite.
-- `apps/web` — Next.js booking flow, booking status page, and admin roster,
-  styled with Tailwind using shared components from `packages/ui` (Button,
-  Card, Badge, SeatMeter).
+- `apps/web` — Next.js booking flow, booking status page, and admin roster
+  (with remove-from-seat + automatic refund), styled with Tailwind using
+  shared components from `packages/ui` (Button, Card, Badge, SeatMeter).
 
 **Time spent:** ~4 hours, AI-assisted (see [AI_USAGE.md](AI_USAGE.md)).
 
@@ -87,6 +87,7 @@ stateDiagram-v2
     payment_failed --> pending_payment: re-submitted from the booking form
     pending_payment --> cancelled: class full (seat_unavailable)
     payment_failed --> cancelled: class full (seat_unavailable)
+    confirmed --> cancelled: admin removes from roster (refunded)
     cancelled --> pending_payment: rebook (row revived)
 ```
 
@@ -100,6 +101,7 @@ stateDiagram-v2
 | POST   | `/bookings`             | Create/revive a `pending_payment` booking    |
 | GET    | `/bookings/:id`         | Booking status + payment history             |
 | POST   | `/bookings/:id/payment` | Mock payment (`{"outcome":"success"\|"declined"}`) |
+| POST   | `/bookings/:id/cancel`  | Admin: remove a confirmed student (refund + free the seat) |
 
 Errors are `{ error: { code, message } }` with meaningful statuses
 (`409 ALREADY_CONFIRMED`, `409 CLASS_FULL`, `402` on decline, `422` validation).
@@ -188,9 +190,9 @@ charged) — but the transaction is the only check that *enforces*.
 ## What I deliberately cut
 
 Auth/roles, real payment provider + webhooks + idempotency keys,
-seat-hold TTLs, waitlists, cancellation by parents, emails, admin mutations,
-pagination, structured logging/metrics — all noted rather than half-built, to
-spend the time on the correctness core.
+seat-hold TTLs, waitlists, cancellation by parents, emails, further admin
+mutations (only remove-from-roster is implemented), pagination — all noted
+rather than half-built, to spend the time on the correctness core.
 
 ## What I'd monitor after release
 
@@ -198,8 +200,9 @@ The API writes structured NDJSON logs to `apps/api/logs/api.log` (mirrored to
 the console in dev; `LOG_DIR` overrides the location): every HTTP request
 plus the domain events `booking_created`, `booking_confirmed`,
 `payment_declined`, `last_seat_race_lost`, `seat_unavailable_before_charge`,
-`duplicate_booking_rejected`, `duplicate_payment_refunded`, and
-`unhandled_error`. The metrics below map directly onto those events, e.g.:
+`duplicate_booking_rejected`, `duplicate_payment_refunded`,
+`roster_removed_by_admin`, and `unhandled_error`. The metrics below map
+directly onto those events, e.g.:
 
 ```bash
 grep last_seat_race_lost apps/api/logs/api.log | wc -l
