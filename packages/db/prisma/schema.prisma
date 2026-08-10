@@ -1,0 +1,111 @@
+// Trial booking data model (Postgres).
+//
+// Correctness-critical pieces:
+//   - Booking has a UNIQUE (student_id, class_id): one booking row per child
+//     per class, ever. Payment retries reuse the row, so duplicates are
+//     impossible at the database level, not just in application code.
+//   - The 4-seat cap is NOT stored as a counter. Confirmations run inside a
+//     transaction that takes SELECT ... FOR UPDATE on the TrialClass row and
+//     recounts confirmed bookings, so the cap cannot be oversold by
+//     concurrent payments (see BookingService.confirmSeat).
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/client"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Enum identifiers are intentionally snake_case so the exact wire values
+// (e.g. "pending_payment") flow from DB to API JSON without mapping.
+enum BookingStatus {
+  pending_payment
+  confirmed
+  payment_failed
+  cancelled
+
+  @@map("booking_status")
+}
+
+enum PaymentStatus {
+  succeeded
+  failed
+  refunded
+
+  @@map("payment_status")
+}
+
+model Parent {
+  id       String    @id
+  name     String
+  email    String    @unique
+  students Student[]
+  bookings Booking[]
+
+  @@map("parents")
+}
+
+model Student {
+  id       String    @id
+  name     String
+  level    String
+  parentId String    @map("parent_id")
+  parent   Parent    @relation(fields: [parentId], references: [id])
+  bookings Booking[]
+
+  @@map("students")
+}
+
+model TrialClass {
+  id         String    @id
+  subject    String
+  title      String
+  startsAt   DateTime  @map("starts_at")
+  capacity   Int       @default(4)
+  priceCents Int       @map("price_cents")
+  bookings   Booking[]
+
+  @@map("trial_classes")
+}
+
+model Booking {
+  id                 String        @id @default(cuid())
+  parentId           String        @map("parent_id")
+  studentId          String        @map("student_id")
+  classId            String        @map("class_id")
+  status             BookingStatus
+  // set when status = cancelled, e.g. "seat_unavailable"
+  cancellationReason String?       @map("cancellation_reason")
+  amountCents        Int           @map("amount_cents")
+  confirmedAt        DateTime?     @map("confirmed_at")
+  createdAt          DateTime      @default(now()) @map("created_at")
+  updatedAt          DateTime      @updatedAt @map("updated_at")
+
+  parent   Parent           @relation(fields: [parentId], references: [id])
+  student  Student          @relation(fields: [studentId], references: [id])
+  class    TrialClass       @relation(fields: [classId], references: [id])
+  payments PaymentAttempt[]
+
+  @@unique([studentId, classId])
+  @@index([classId, status])
+  @@map("bookings")
+}
+
+model PaymentAttempt {
+  id            String        @id @default(cuid())
+  bookingId     String        @map("booking_id")
+  status        PaymentStatus
+  amountCents   Int           @map("amount_cents")
+  provider      String        @default("mock")
+  providerRef   String?       @map("provider_ref")
+  failureReason String?       @map("failure_reason")
+  createdAt     DateTime      @default(now()) @map("created_at")
+
+  booking Booking @relation(fields: [bookingId], references: [id])
+
+  @@index([bookingId])
+  @@map("payment_attempts")
+}
