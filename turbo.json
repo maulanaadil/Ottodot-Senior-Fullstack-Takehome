@@ -1,6 +1,14 @@
 {
   "$schema": "https://turborepo.dev/schema.json",
   "ui": "tui",
+  "globalEnv": [
+    "DATABASE_URL",
+    "TEST_DATABASE_URL",
+    "PORT",
+    "NEXT_PUBLIC_API_URL",
+    "LOG_DIR",
+    "VITEST"
+  ],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
@@ -11,7 +19,24 @@
       "dependsOn": ["^lint"]
     },
     "check-types": {
-      "dependsOn": ["^check-types"]
+      "dependsOn": ["^check-types", "@repo/db#db:generate"]
+    },
+    "db:generate": {
+      "cache": false
+    },
+    "db:setup": {
+      "cache": false
+    },
+    "db:seed": {
+      "cache": false
+    },
+    "test": {
+      "dependsOn": ["@repo/db#db:generate"],
+      "cache": false
+    },
+    "demo": {
+      "dependsOn": ["@repo/db#db:generate"],
+      "cache": false
     },
     "dev": {
       "cache": false,
