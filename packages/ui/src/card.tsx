@@ -1,27 +1,23 @@
-import { type JSX } from "react";
+import type { ComponentProps } from "react";
 
-export function Card({
-  className,
-  title,
-  children,
-  href,
-}: {
-  className?: string;
-  title: string;
-  children: React.ReactNode;
-  href: string;
-}): JSX.Element {
+import { cn } from "./cn";
+
+export type CardProps = ComponentProps<"div"> & {
+  /** Renders a highlighted border, e.g. for the selected item in a list. */
+  selected?: boolean;
+};
+
+export function Card({ selected = false, className, ...props }: CardProps) {
   return (
-    <a
-      className={className}
-      href={`${href}?utm_source=create-turbo&utm_medium=basic&utm_campaign=create-turbo"`}
-      rel="noopener noreferrer"
-      target="_blank"
-    >
-      <h2>
-        {title} <span>-&gt;</span>
-      </h2>
-      <p>{children}</p>
-    </a>
+    <div
+      className={cn(
+        "rounded-xl border bg-white p-5 dark:bg-zinc-900",
+        selected
+          ? "border-indigo-500 ring-1 ring-indigo-500 dark:border-indigo-400 dark:ring-indigo-400"
+          : "border-zinc-200 dark:border-zinc-800",
+        className,
+      )}
+      {...props}
+    />
   );
 }

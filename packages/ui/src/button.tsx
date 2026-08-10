@@ -1,20 +1,35 @@
 "use client";
 
-import { ReactNode } from "react";
+import type { ComponentProps } from "react";
 
-interface ButtonProps {
-  children: ReactNode;
-  className?: string;
-  appName: string;
-}
+import { cn } from "./cn";
 
-export const Button = ({ children, className, appName }: ButtonProps) => {
+const variants = {
+  primary:
+    "bg-indigo-600 text-white hover:bg-indigo-500 dark:bg-indigo-500 dark:text-indigo-950 dark:hover:bg-indigo-400",
+  ghost:
+    "border border-zinc-300 text-zinc-700 hover:border-indigo-500 hover:text-indigo-600 dark:border-zinc-700 dark:text-zinc-200 dark:hover:border-indigo-400 dark:hover:text-indigo-400",
+  danger:
+    "border border-red-300 text-red-700 hover:bg-red-50 dark:border-red-900 dark:text-red-400 dark:hover:bg-red-950",
+} as const;
+
+export type ButtonProps = ComponentProps<"button"> & {
+  variant?: keyof typeof variants;
+};
+
+export function Button({
+  variant = "primary",
+  className,
+  ...props
+}: ButtonProps) {
   return (
     <button
-      className={className}
-      onClick={() => alert(`Hello from your ${appName} app!`)}
-    >
-      {children}
-    </button>
+      className={cn(
+        "inline-flex cursor-pointer items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+        variants[variant],
+        className,
+      )}
+      {...props}
+    />
   );
-};
+}
