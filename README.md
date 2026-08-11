@@ -40,7 +40,7 @@ bun run dev        # web on :3000, API on :3001
 Verification:
 
 ```bash
-bun run test   # 24 integration tests against a real Postgres (ottodot_trial_test)
+bun run test   # 29 integration tests against a real Postgres (ottodot_trial_test)
 bun run demo   # scripted walkthrough of every edge case, printed as ✓/✗
 ```
 
